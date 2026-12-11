@@ -3718,6 +3718,7 @@ dependencies = [
  "dirs",
  "ebur128",
  "flate2",
+ "gtk",
  "nucleo-matcher",
  "rayon",
  "reqwest",

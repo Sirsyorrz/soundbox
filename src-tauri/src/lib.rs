@@ -4,6 +4,8 @@ pub mod cache;
 pub mod db;
 pub mod download;
 pub mod ident;
+#[cfg(target_os = "linux")]
+pub mod linux_drag;
 pub mod pack;
 pub mod player;
 pub mod profiles;

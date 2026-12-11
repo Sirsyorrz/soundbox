@@ -577,6 +577,23 @@ fn file_path(state: State<'_, App>, id: i64) -> Result<String, String> {
     state.db.lock().unwrap().path_for(id).map_err(|e| e.to_string())
 }
 
+/// Returns false where the frontend should use tauri-plugin-drag instead.
+/// Sync on purpose: sync commands run on the main thread, which GTK requires.
+#[tauri::command]
+fn drag_out(window: tauri::WebviewWindow, path: String) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let gw = window.gtk_window().map_err(|e| e.to_string())?;
+        soundbox::linux_drag::start(&gw, vec![PathBuf::from(path)])?;
+        Ok(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, path);
+        Ok(false)
+    }
+}
+
 #[tauri::command]
 async fn load(state: State<'_, App>, id: i64, normalise: bool) -> Result<LoadedDto, String> {
     let (path, key, lufs, peak_db) = {
@@ -1050,6 +1067,7 @@ fn main() {
             library_size,
             search,
             file_path,
+            drag_out,
             profiles_list,
             profile_switch,
             profile_create,

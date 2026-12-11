@@ -73,6 +73,7 @@ function date(unix: number) {
 async function startDrag(id: number, say: (m: string) => void) {
   try {
     const path = await invoke<string>("file_path", { id });
+    if (await invoke<boolean>("drag_out", { path })) return;
     const onEvent = new Channel();
     // DragItem is an untagged enum: the files variant is a bare array of paths.
     await invoke("plugin:drag|start_drag", {
