@@ -7,6 +7,7 @@ import { Waveform } from "./panels/Waveform";
 import { List } from "./panels/List";
 import { Similar } from "./panels/Similar";
 import { RenameBox, TagEditor, TagRail } from "./panels/Tags";
+import { Player } from "./panels/Player";
 import { Splitter, useSplitters } from "./panels/Splitter";
 import { Updater } from "./panels/Updater";
 import { Shortcuts } from "./panels/Shortcuts";
@@ -20,10 +21,6 @@ function Search() {
   const query = useStore((s) => s.query);
   const setQuery = useStore((s) => s.setQuery);
   const addFolder = useStore((s) => s.addFolder);
-  const normalise = useStore((s) => s.normalise);
-  const setNormalise = useStore((s) => s.setNormalise);
-  const volume = useStore((s) => s.volume);
-  const setVolume = useStore((s) => s.setVolume);
   const ref = useRef<HTMLInputElement>(null);
 
   return (
@@ -55,25 +52,6 @@ function Search() {
           </button>
         )}
       </div>
-      <label title="Match preview level to -18 LUFS">
-        <input
-          type="checkbox"
-          checked={normalise}
-          onChange={(e) => void setNormalise(e.target.checked)}
-        />
-        normalise
-      </label>
-      <label className="vol" title={`Volume ${Math.round(volume * 100)}%`}>
-        vol
-        <input
-          type="range"
-          min={0}
-          max={1.5}
-          step={0.01}
-          value={volume}
-          onChange={(e) => setVolume(Number(e.target.value))}
-        />
-      </label>
     </div>
   );
 }
@@ -412,6 +390,7 @@ export default function App() {
     void useStore.getState().loadFailed();
     // The store restored these from disk; the audio thread has not seen them.
     void invoke("set_volume", { volume: useStore.getState().volume });
+    void invoke("set_loop", { on: useStore.getState().loop });
     void invoke<string>("device_info").then((device) => useStore.setState({ device }));
 
     const un = listen<{ done: number; total: number }>("scan:progress", (e) =>
@@ -426,12 +405,17 @@ export default function App() {
       },
     );
 
+    const unFinished = listen<number>("player:finished", (e) =>
+      void useStore.getState().onFinished(e.payload),
+    );
+
     const id = setInterval(() => void useStore.getState().tick(), 33);
     return () => {
       clearInterval(id);
       void un.then((f) => f());
       void unJob.then((f) => f());
       void unTools.then((f) => f());
+      void unFinished.then((f) => f());
     };
   }, []);
 
@@ -454,6 +438,21 @@ export default function App() {
           return true;
         case "transport.restart":
           s.playFrom(0);
+          return true;
+        case "transport.previous":
+          void s.previous();
+          return true;
+        case "transport.next":
+          void s.next();
+          return true;
+        case "transport.autoplay":
+          s.setAutoplay(!s.autoplay);
+          return true;
+        case "transport.shuffle":
+          s.setShuffle(!s.shuffle);
+          return true;
+        case "transport.loop":
+          s.setLoop(!s.loop);
           return true;
         case "nav.up":
           void s.move(-1);
@@ -491,7 +490,9 @@ export default function App() {
 
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      const typing = el?.tagName === "INPUT" || el?.tagName === "TEXTAREA";
+      // A focused volume slider must not swallow Space and the other shortcuts.
+      const typing =
+        (el instanceof HTMLInputElement && el.type !== "range") || el?.tagName === "TEXTAREA";
       const id = table.get(comboOf(e));
       if (!id) return;
 
@@ -525,6 +526,9 @@ export default function App() {
         <Detail />
         <Splitter axis="y" varName="--similar-h" invert />
         <Similar />
+      </div>
+      <div style={{ gridArea: "player", minWidth: 0 }}>
+        <Player />
       </div>
       <div style={{ gridArea: "status" }}>
         <Status />

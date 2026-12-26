@@ -13,6 +13,7 @@ in SoundBox's own database.
 
 - Fuzzy search across your whole library, per keystroke
 - Waveform view with zoom; click anywhere to play from there
+- Player bar with previous, next, shuffle, seamless loop and autoplay through the current list
 - Folder tree per library root, click to filter
 - Loudness (EBU R128) and peak dB per file, with optional preview normalisation to -18 LUFS
 - "Find similar" based on audio features

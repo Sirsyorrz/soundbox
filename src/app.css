@@ -32,13 +32,6 @@
 .search-clear:hover {
   color: var(--fg);
 }
-.search label {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  color: var(--fg-dim);
-  white-space: nowrap;
-}
 
 .sidebar,
 .similar {
@@ -233,6 +226,126 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: crosshair;
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.now {
+  width: 220px;
+  flex: 0 1 auto;
+  min-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The controls need the room more; the list already shows what is playing. */
+@media (max-width: 860px) {
+  .now {
+    display: none;
+  }
+}
+.transport,
+.player-opts {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+}
+.player-opts {
+  gap: var(--sp-3);
+}
+.transport button {
+  display: flex;
+  padding: 6px;
+  background: none;
+  border-color: transparent;
+  color: var(--fg-dim);
+}
+.transport button:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.transport button.main {
+  padding: 8px;
+  margin: 0 var(--sp-1);
+  border-radius: 50%;
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--fg);
+}
+.transport svg {
+  width: 16px;
+  height: 16px;
+}
+.transport button.on,
+.transport button.on:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--row-sel);
+}
+.autoplay {
+  padding: 4px 10px;
+  color: var(--fg-dim);
+}
+.autoplay.on {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+  background: var(--row-sel);
+}
+.player-opts label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--fg-dim);
+  white-space: nowrap;
+}
+.seek {
+  flex: 1;
+  min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.time {
+  min-width: 34px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  color: var(--fg-dim);
+}
+.seekbar {
+  position: relative;
+  flex: 1;
+  padding: 8px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.seekbar.off {
+  cursor: default;
+}
+.seek-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.seek-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.seek-knob {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--fg);
 }
 
 .status {

@@ -598,13 +598,15 @@ fn drag_out(window: tauri::WebviewWindow, path: String) -> Result<bool, String> 
 async fn load(state: State<'_, App>, id: i64, normalise: bool) -> Result<LoadedDto, String> {
     let (path, key, lufs, peak_db) = {
         let db = state.db.lock().unwrap();
-        let info = db.load_info(id).map_err(|e| e.to_string())?;
-        let _ = db.record_play(id);
-        info
+        db.load_info(id).map_err(|e| e.to_string())?
     };
 
+    if !std::path::Path::new(&path).exists() {
+        return Err(format!("{path} no longer exists. Rescan its folder to update the library"));
+    }
     let decoded =
         Arc::new(audio::decode_file(std::path::Path::new(&path)).map_err(|e| e.to_string())?);
+    let _ = state.db.lock().unwrap().record_play(id);
 
     // The cached level is a coarse 2048 samples/bucket, which is far too blocky
     // for a short sound. The file is already decoded here, so build detail peaks
@@ -662,9 +664,9 @@ fn peaks_range(
 }
 
 #[tauri::command]
-fn play(state: State<'_, App>, start: usize, end: usize) {
+fn play(state: State<'_, App>, start: usize, end: usize, token: u64) {
     if let Some(p) = &state.player {
-        p.send(Cmd::Play { start, end });
+        p.send(Cmd::Play { start, end, token });
     }
 }
 
@@ -680,6 +682,29 @@ fn stop(state: State<'_, App>) {
     if let Some(p) = &state.player {
         p.send(Cmd::Stop);
     }
+}
+
+#[tauri::command]
+fn set_loop(state: State<'_, App>, on: bool) {
+    if let Some(p) = &state.player {
+        p.send(Cmd::SetLoop(on));
+    }
+}
+
+/// Pushed rather than polled by the UI: webview timers are throttled while the
+/// window is hidden, which would stall autoplay between sounds.
+fn watch_finished(handle: tauri::AppHandle, finished: std::sync::Arc<AtomicU64>) {
+    std::thread::spawn(move || {
+        let mut last = finished.load(Ordering::Relaxed);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let now = finished.load(Ordering::Relaxed);
+            if now != last {
+                last = now;
+                let _ = handle.emit("player:finished", now);
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -1040,6 +1065,9 @@ fn main() {
                     None
                 }
             };
+            if let Some(p) = &player {
+                watch_finished(app.handle().clone(), p.finished());
+            }
             app.manage(App {
                 db: Mutex::new(db),
                 index: Mutex::new(Index::new(items)),
@@ -1096,6 +1124,7 @@ fn main() {
             toggle,
             stop,
             set_volume,
+            set_loop,
             remove_root,
             rescan_root,
             status,

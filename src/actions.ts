@@ -22,6 +22,11 @@ export const ACTIONS: ActionDef[] = [
 
   { id: "transport.playPause", label: "Play / pause", category: "Transport", default: "Space" },
   { id: "transport.restart", label: "Play from start", category: "Transport", default: "Enter" },
+  { id: "transport.previous", label: "Previous track", category: "Transport", default: "Shift+ArrowLeft" },
+  { id: "transport.next", label: "Next track", category: "Transport", default: "Shift+ArrowRight" },
+  { id: "transport.autoplay", label: "Toggle autoplay", category: "Transport", default: "KeyA" },
+  { id: "transport.shuffle", label: "Toggle shuffle", category: "Transport", default: "KeyS" },
+  { id: "transport.loop", label: "Toggle loop", category: "Transport", default: "KeyL" },
 
   { id: "nav.up", label: "Previous sound", category: "Navigation", default: "ArrowUp" },
   { id: "nav.down", label: "Next sound", category: "Navigation", default: "ArrowDown" },

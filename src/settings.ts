@@ -4,6 +4,9 @@ import type { ImportFormat, Sort } from "./types";
 export interface Settings {
   volume: number;
   normalise: boolean;
+  autoplay: boolean;
+  shuffle: boolean;
+  loop: boolean;
   similarGate: boolean;
   sort: Sort;
   desc: boolean;
@@ -17,6 +20,9 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   volume: 1,
   normalise: true,
+  autoplay: false,
+  shuffle: false,
+  loop: false,
   similarGate: true,
   sort: "relevance",
   desc: false,

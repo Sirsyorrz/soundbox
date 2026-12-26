@@ -31,6 +31,9 @@ interface State {
   playing: boolean;
   pos: number;
   normalise: boolean;
+  autoplay: boolean;
+  shuffle: boolean;
+  loop: boolean;
   volume: number;
   sort: Sort;
   desc: boolean;
@@ -48,8 +51,8 @@ interface State {
 
   setQuery: (q: string) => void;
   refresh: () => Promise<void>;
-  select: (i: number) => Promise<void>;
-  selectById: (id: number) => Promise<void>;
+  select: (i: number) => Promise<boolean>;
+  selectById: (id: number) => Promise<boolean>;
   setSimilarGate: (v: boolean) => void;
   currentItem: () => Item | null;
   renaming: boolean;
@@ -69,6 +72,12 @@ interface State {
   playFrom: (frame: number) => void;
   toggle: () => void;
   stop: () => void;
+  next: () => Promise<void>;
+  previous: () => Promise<void>;
+  onFinished: (token: number) => Promise<void>;
+  setAutoplay: (v: boolean) => void;
+  setShuffle: (v: boolean) => void;
+  setLoop: (v: boolean) => void;
   setNormalise: (v: boolean) => Promise<void>;
   setVolume: (v: number) => void;
   setSort: (s: Sort) => Promise<void>;
@@ -142,6 +151,76 @@ export const isFinished = (j: Job) => FINISHED.has(j.state);
 
 const SAVED = loadSettings();
 
+/** Past this point, "previous" restarts the sound instead of leaving it. */
+const RESTART_AFTER_S = 3;
+const MAX_SKIPS = 5;
+
+/** Identifies the latest playback. Seeded from the clock so a webview reload
+ *  cannot reuse a token the backend has already reported. */
+let playToken = Date.now();
+let playStart = 0;
+let ended = false;
+
+let loadSeq = 0;
+let loadQueue: Promise<unknown> = Promise.resolve();
+/** Last sound asked for, even if it failed to decode, so skipping gets past it. */
+let lastId: number | null = null;
+/** Ids in play order: what shuffle has used up, and where "previous" goes. */
+let played: number[] = [];
+
+/** Resolves false if the sound failed to load or a newer request replaced it. */
+function loadAndPlay(id: number, selected: number): Promise<boolean> {
+  const { setState: set, getState: get } = useStore;
+  const seq = ++loadSeq;
+  // Invalidates the outgoing sound, so its end cannot skip the one loading.
+  playToken++;
+  lastId = id;
+  if (played[played.length - 1] !== id) played.push(id);
+  set({ selected });
+
+  // One decode at a time: the backend plays whichever finishes last, which is
+  // not always the one asked for last.
+  const run = loadQueue.then(async () => {
+    if (seq !== loadSeq) return false;
+    try {
+      const loaded = await invoke<Loaded>("load", { id, normalise: get().normalise });
+      if (seq !== loadSeq) return false;
+      set({ current: loaded, view: [0, loaded.frames], pos: 0 });
+      get().playFrom(0);
+      return true;
+    } catch (e) {
+      set({ message: `could not play: ${e}` });
+      return false;
+    }
+  });
+  loadQueue = run;
+  return run;
+}
+
+/** Plays the next sound in the list, skipping the odd one that fails to load.
+ *  Resolves false when there is nothing left to play. */
+async function step(): Promise<boolean> {
+  for (let failures = 0; failures < MAX_SKIPS; failures++) {
+    const { hits, shuffle, select } = useStore.getState();
+    let i: number;
+    if (shuffle) {
+      const used = new Set(played);
+      const fresh = hits.flatMap(([, item], n) => (used.has(item.id) ? [] : [n]));
+      if (fresh.length === 0) return false;
+      i = fresh[Math.floor(Math.random() * fresh.length)];
+    } else {
+      i = hits.findIndex(([, item]) => item.id === lastId) + 1;
+      if (i >= hits.length) return false;
+    }
+    const pending = select(i);
+    const seq = loadSeq;
+    if ((await pending) || seq !== loadSeq) return true;
+  }
+  // A moved folder can leave hundreds of dead entries in a row.
+  useStore.setState((s) => ({ message: `stopped after ${MAX_SKIPS} sounds in a row failed. ${s.message}` }));
+  return true;
+}
+
 export const useStore = create<State>((set, get) => ({
   query: "",
   hits: [],
@@ -151,6 +230,9 @@ export const useStore = create<State>((set, get) => ({
   playing: false,
   pos: 0,
   normalise: SAVED.normalise,
+  autoplay: SAVED.autoplay,
+  shuffle: SAVED.shuffle,
+  loop: SAVED.loop,
   volume: SAVED.volume,
   registry: null,
   updateNonce: 0,
@@ -387,37 +469,13 @@ export const useStore = create<State>((set, get) => ({
 
   select: async (i) => {
     const entry = get().hits[i];
-    if (!entry) return;
-    set({ selected: i });
-    try {
-      const loaded = await invoke<Loaded>("load", {
-        id: entry[1].id,
-        normalise: get().normalise,
-      });
-      set({ current: loaded, view: [0, loaded.frames] });
-      get().playFrom(0);
-    } catch (e) {
-      set({ message: `decode failed: ${e}` });
-    }
+    return entry ? loadAndPlay(entry[1].id, i) : false;
   },
 
   // Similar-sound results are not necessarily in the current result list, so
   // this loads by id and only syncs the list selection when it happens to be
   // visible.
-  selectById: async (id) => {
-    const i = get().hits.findIndex(([, item]) => item.id === id);
-    if (i >= 0) {
-      await get().select(i);
-      return;
-    }
-    try {
-      const loaded = await invoke<Loaded>("load", { id, normalise: get().normalise });
-      set({ current: loaded, view: [0, loaded.frames], selected: -1 });
-      get().playFrom(0);
-    } catch (e) {
-      set({ message: `decode failed: ${e}` });
-    }
-  },
+  selectById: (id) => loadAndPlay(id, get().hits.findIndex(([, item]) => item.id === id)),
 
   setSimilarGate: (similarGate) => {
     set({ similarGate });
@@ -591,12 +649,72 @@ export const useStore = create<State>((set, get) => ({
   playFrom: (frame) => {
     const { current } = get();
     if (!current) return;
-    const start = Math.max(0, Math.min(current.frames, Math.round(frame)));
-    void invoke("play", { start, end: current.frames });
+    playStart = Math.max(0, Math.min(current.frames, Math.round(frame)));
+    ended = false;
+    void invoke("play", { start: playStart, end: current.frames, token: ++playToken });
   },
 
-  toggle: () => void invoke("toggle"),
+  toggle: () => {
+    const { current, playing } = get();
+    // Replaying a finished sound needs a new token, or its end goes unnoticed.
+    if (current && ended) get().playFrom(playStart);
+    else if (!current && !playing) void get().next();
+    else void invoke("toggle");
+  },
+
   stop: () => void invoke("stop"),
+
+  next: async () => {
+    if (await step()) return;
+    if (!get().shuffle) return;
+    // Every sound has been played, so start a fresh round.
+    played = lastId == null ? [] : [lastId];
+    await step();
+  },
+
+  previous: async () => {
+    const { current, pos, shuffle, hits } = get();
+    if (current && pos > RESTART_AFTER_S * current.sample_rate) {
+      get().playFrom(0);
+      return;
+    }
+    if (shuffle) {
+      const id = played[played.length - 2];
+      if (id == null) return;
+      played = played.slice(0, -2);
+      await get().selectById(id);
+      return;
+    }
+    const at = hits.findIndex(([, item]) => item.id === lastId);
+    if (at > 0) await get().select(at - 1);
+  },
+
+  onFinished: async (token) => {
+    if (token !== playToken) return;
+    ended = true;
+    const { autoplay, current, renaming } = get();
+    // Rename and tag edits apply to the current sound, so moving on mid-edit
+    // would change the wrong file.
+    const editing = renaming || document.activeElement?.id === "tag-input";
+    if (autoplay && current && !editing) await step();
+  },
+
+  setAutoplay: (autoplay) => {
+    set({ autoplay });
+    saveSettings({ autoplay });
+  },
+
+  setShuffle: (shuffle) => {
+    played = lastId == null ? [] : [lastId];
+    set({ shuffle });
+    saveSettings({ shuffle });
+  },
+
+  setLoop: (loop) => {
+    set({ loop });
+    saveSettings({ loop });
+    void invoke("set_loop", { on: loop });
+  },
 
   setNormalise: async (normalise) => {
     set({ normalise });
